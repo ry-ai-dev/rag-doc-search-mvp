@@ -1,0 +1,36 @@
+# dependencies
+node_modules/
+
+# next.js
+.next/
+out/
+
+# build
+dist/
+build/
+
+# env files(秘密情報)
+.env
+.env.*
+!.env.example
+
+# credentials / tokens
+credentials.json
+token_*.json
+service-account*.json
+
+# MCP設定(接続先情報を含むため)
+.mcp.json
+
+# Claude Code ローカル設定
+.claude/settings.local.json
+
+# logs
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# misc
+.DS_Store
+*.pem
+.vercel
