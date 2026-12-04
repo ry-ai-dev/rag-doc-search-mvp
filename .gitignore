@@ -37,3 +37,7 @@ pnpm-debug.log*
 .DS_Store
 *.pem
 .vercel
+
+# TypeScript(create-next-appの生成物に合わせて追加)
+next-env.d.ts
+*.tsbuildinfo
