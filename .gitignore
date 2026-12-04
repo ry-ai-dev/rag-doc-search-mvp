@@ -1,6 +1,9 @@
 # dependencies
 node_modules/
 
+# ローカル埋め込みモデルのキャッシュ(サイズが大きいためコミットしない)
+.cache/models/
+
 # next.js
 .next/
 out/
