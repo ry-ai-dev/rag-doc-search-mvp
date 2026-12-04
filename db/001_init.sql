@@ -108,10 +108,12 @@ alter table document_chunks enable row level security;
 -- 6. 権限(GRANT)を明示的に設定する
 -- ============================================================
 -- 自動付与がオフのため、ここで明示しない限り誰にも権限が付かない前提。
--- まずanon/authenticatedには何も付かないことを明示するためrevokeしておく(保険・意図の明示)
-revoke all on documents from anon, authenticated;
-revoke all on document_chunks from anon, authenticated;
-revoke all on function match_document_chunks(vector(768), int, float, text[]) from anon, authenticated;
+-- まずpublic/anon/authenticatedには何も付かないことを明示するためrevokeしておく(保険・意図の明示)
+-- 関数は作成時にPUBLICへ実行権限が自動的に付与されるため、
+-- anon/authenticatedだけでなくPUBLICからも明示的に外す必要がある
+revoke all on documents from public, anon, authenticated;
+revoke all on document_chunks from public, anon, authenticated;
+revoke all on function match_document_chunks(vector(768), int, float, text[]) from public, anon, authenticated;
 
 -- サーバー側(service_role)のみ、表への読み書きを許可する
 grant select, insert, update, delete on documents to service_role;
