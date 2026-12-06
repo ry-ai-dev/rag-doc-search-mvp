@@ -1,20 +1,43 @@
 import { NextResponse } from "next/server";
+import { createClient } from "@/lib/supabase/server";
+import { serverConfig } from "@/lib/config";
+import { isAllowedEmail } from "@/lib/auth/email-domain";
+
+const UNAUTHENTICATED_RESPONSE = () =>
+  NextResponse.json({ error: "認証が必要です" }, { status: 401 });
+
+const FORBIDDEN_RESPONSE = () =>
+  NextResponse.json({ error: "アクセスが許可されていません" }, { status: 403 });
 
 /**
- * 認証チェックの差し込み口。ログイン機能(Supabase Auth, ALLOWED_EMAIL_DOMAIN)は
- * 別フェーズで実装する。実装したら、この関数の中身を実際の認証チェックに置き換えること。
+ * 認証チェックの差し込み口。authorizeの判断はsupabase.auth.getUser()のみを使う
+ * (getSession()はCookieの値を検証せずに返すため使わない)。
  *
- * 【重要】未実装のまま本番で無認証公開される事故を防ぐため、
- * 本番環境(NODE_ENV === 'production')のときだけ401を返して処理を止める。
- * 開発環境(NODE_ENV !== 'production')のときは素通りさせる。
- * → 本番公開前に、必ずこの関数へ実際の認証チェックを実装すること。
+ * 401: 未ログイン / 403: Origin不一致・許可ドメイン外。応答は汎用メッセージのみ
+ * (内部情報・スタック・Supabaseのエラー詳細は一切返さない)。
  */
-// eslint-disable-next-line @typescript-eslint/no-unused-vars -- 将来の認証実装で使う引数(現時点では未使用)
 export async function requireAuth(request: Request): Promise<Response | null> {
-  if (process.env.NODE_ENV === "production") {
-    return NextResponse.json({ error: "認証が必要です" }, { status: 401 });
+  // CSRF対策: SupabaseのセッションcookieはSameSite=laxで大半のクロスサイトPOSTは
+  // ブラウザ側で既に防がれるが、Lax特例(Cookie設定直後の短時間はクロスサイトPOSTでも
+  // 送られるブラウザ実装がある)への防御として、POST時はOriginヘッダーを自サイトと
+  // 突き合わせる。欠落・不一致は403(汎用メッセージ)。
+  if (request.method === "POST") {
+    const origin = request.headers.get("origin");
+    const selfOrigin = new URL(request.url).origin;
+    if (!origin || origin !== selfOrigin) {
+      return FORBIDDEN_RESPONSE();
+    }
   }
 
-  // 開発環境: 認証未実装のため素通りさせる。
+  const supabase = await createClient();
+  const { data, error } = await supabase.auth.getUser();
+  if (error || !data.user) {
+    return UNAUTHENTICATED_RESPONSE();
+  }
+
+  if (!isAllowedEmail(data.user.email ?? "", serverConfig.allowedEmailDomain)) {
+    return FORBIDDEN_RESPONSE();
+  }
+
   return null;
 }
