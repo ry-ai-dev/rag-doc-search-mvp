@@ -10,6 +10,11 @@ export interface ParagraphBlock {
   type: 'paragraph';
   headingPath: HeadingPath;
   text: string;
+  /**
+   * 1始まりのページ番号(PDF)。Markdownにはページの概念がないため省略される
+   * (消費側は `?? null` で正規化し、MDは常にnull扱いにする/後方互換)。
+   */
+  pageNumber?: number;
 }
 
 export interface TableBlock {
@@ -19,6 +24,8 @@ export interface TableBlock {
   headerLines: string[];
   /** データ行(1行1レコード)。この配列の要素単位でしか分割しない(行の途中では切らない)。 */
   dataRows: string[];
+  /** 1始まりのページ番号(PDF)。Markdownにはページの概念がないため省略される(前述の通り)。 */
+  pageNumber?: number;
 }
 
 export type ParsedBlock = ParagraphBlock | TableBlock;
@@ -33,13 +40,16 @@ export interface DocumentParser {
 }
 
 /**
- * 拡張子ごとのパーサー登録。PDF対応時はここに '.pdf' を追加するだけで済むようにする
- * (チャンカー/パイプライン側はParsedDocument/ParsedBlockの形にのみ依存する)。
+ * 拡張子ごとのパーサー登録(チャンカー/パイプライン側はParsedDocument/ParsedBlockの形にのみ依存する)。
  */
 const parserFactoriesByExtension: Record<string, () => Promise<DocumentParser>> = {
   '.md': async () => {
     const { MarkdownParser } = await import('@/lib/ingest/markdown-parser');
     return new MarkdownParser();
+  },
+  '.pdf': async () => {
+    const { PdfParser } = await import('@/lib/ingest/pdf-parser');
+    return new PdfParser();
   },
 };
 
@@ -52,7 +62,7 @@ export async function getParserForFile(filePath: string): Promise<DocumentParser
   const factory = parserFactoriesByExtension[ext];
   if (!factory) {
     throw new Error(
-      `未対応の拡張子です: "${ext}"(現時点ではMarkdown(.md)のみ対応。PDFは別担当が追加予定)`
+      `未対応の拡張子です: "${ext}"(対応拡張子: ${getSupportedExtensions().join(', ')})`
     );
   }
   return factory();
