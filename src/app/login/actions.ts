@@ -1,6 +1,5 @@
 'use server';
 
-import { headers } from 'next/headers';
 import { z } from 'zod';
 import { createClient } from '@/lib/supabase/server';
 import { serverConfig } from '@/lib/config';
@@ -22,19 +21,6 @@ const emailInputSchema = z.object({
 
 export interface SendMagicLinkResult {
   message: string;
-}
-
-async function resolveOrigin(): Promise<string> {
-  const headerList = await headers();
-  const origin = headerList.get('origin');
-  if (origin) {
-    return origin;
-  }
-  // Server Actionの呼び出しは通常Originヘッダーを持つため、ここに来るのは想定外の経路。
-  // その場合でも失敗させず、hostヘッダーから構築する(ローカル開発はhttp、それ以外はhttps)。
-  const host = headerList.get('host') ?? 'localhost:3000';
-  const protocol = host.startsWith('localhost') || host.startsWith('127.0.0.1') ? 'http' : 'https';
-  return `${protocol}://${host}`;
 }
 
 /**
@@ -59,13 +45,14 @@ export async function sendMagicLink(
     return { message: GENERIC_RESULT_MESSAGE };
   }
 
-  const origin = await resolveOrigin();
   const supabase = await createClient();
 
   const { error } = await supabase.auth.signInWithOtp({
     email,
     options: {
-      emailRedirectTo: `${origin}/auth/callback`,
+      // リクエストのOrigin/HostヘッダーからではなくserverConfigの固定値から組み立てる
+      // (Host Header Injection対策)。
+      emailRedirectTo: `${serverConfig.siteUrl}/auth/callback`,
     },
   });
 
