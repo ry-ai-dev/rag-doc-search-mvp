@@ -10,6 +10,8 @@ export const DEFAULT_CHUNKER_OPTIONS: ChunkerOptions = { maxTokens: 400, overlap
 
 export interface ChunkDraft {
   headingPath: HeadingPath;
+  /** 1始まりのページ番号(PDF)。Markdownはページの概念がないため常にnull(後方互換)。 */
+  pageNumber: number | null;
   /** 見出し階層("文書名 > 見出し")を先頭に含む最終的なチャンク本文。 */
   content: string;
   /** contentを埋め込みモデルと同じトークナイザーで数えた値(400以下を保証する対象)。 */
@@ -45,6 +47,7 @@ async function tailByTokens(body: string, overlapTokens: number): Promise<string
 async function hardSplitOversizedText(
   text: string,
   headingPath: HeadingPath,
+  pageNumber: number | null,
   headingPrefix: string,
   options: ChunkerOptions
 ): Promise<ChunkDraft[]> {
@@ -74,7 +77,7 @@ async function hardSplitOversizedText(
       size = Math.max(1, size - (tokenCount - options.maxTokens) - 2);
     }
 
-    pieces.push({ headingPath, content, tokenCount });
+    pieces.push({ headingPath, pageNumber, content, tokenCount });
 
     if (start + size >= ids.length) break;
     start += Math.max(1, size - options.overlapTokens);
@@ -130,21 +133,27 @@ export async function chunkBlocks(
 
   let currentHeadingPath: HeadingPath = [];
   let currentHeadingPrefix = '';
+  let currentPageNumber: number | null = null;
   let currentBodyParts: string[] = [];
 
   const flush = async () => {
     if (currentBodyParts.length === 0) return;
     const content = assembleContent(currentHeadingPrefix, currentBodyParts.join('\n\n'));
     const tokenCount = await countTokens(content);
-    drafts.push({ headingPath: currentHeadingPath, content, tokenCount });
+    drafts.push({ headingPath: currentHeadingPath, pageNumber: currentPageNumber, content, tokenCount });
     currentBodyParts = [];
   };
 
   for (const block of blocks) {
-    if (!headingPathEquals(block.headingPath, currentHeadingPath)) {
+    const blockPageNumber = block.pageNumber ?? null;
+
+    // 見出しが変わった時と同様に、ページが変わった時もチャンク境界にする(1チャンク=1ページ内を保証する)。
+    // MDはpageNumberが常にnullのため、この条件は常にfalseで既存動作に影響しない。
+    if (!headingPathEquals(block.headingPath, currentHeadingPath) || blockPageNumber !== currentPageNumber) {
       await flush();
       currentHeadingPath = block.headingPath;
       currentHeadingPrefix = buildHeadingPrefix(block.headingPath);
+      currentPageNumber = blockPageNumber;
       currentBodyParts = [];
     }
 
@@ -165,7 +174,7 @@ export async function chunkBlocks(
                 '行の途中では分割しない方針のため、そのまま保存します。'
             );
           }
-          drafts.push({ headingPath: block.headingPath, content, tokenCount });
+          drafts.push({ headingPath: block.headingPath, pageNumber: blockPageNumber, content, tokenCount });
         }
         continue;
       }
@@ -178,7 +187,13 @@ export async function chunkBlocks(
 
     if (aloneTokens > options.maxTokens) {
       await flush();
-      const pieces = await hardSplitOversizedText(blockText, block.headingPath, currentHeadingPrefix, options);
+      const pieces = await hardSplitOversizedText(
+        blockText,
+        block.headingPath,
+        blockPageNumber,
+        currentHeadingPrefix,
+        options
+      );
       drafts.push(...pieces);
       const lastPiece = pieces[pieces.length - 1];
       const lastBody = lastPiece.content.startsWith(currentHeadingPrefix)
