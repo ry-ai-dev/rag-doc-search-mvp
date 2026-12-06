@@ -29,6 +29,7 @@ const envSchema = z.object({
   EMBEDDING_CACHE_DIR: z.string().min(1),
   EMBEDDING_DTYPE: z.enum(['q8', 'fp32', 'fp16']),
   ALLOWED_EMAIL_DOMAIN: z.string().optional(),
+  NEXT_PUBLIC_SITE_URL: z.string().url(),
 });
 
 export interface ServerConfig {
@@ -41,6 +42,9 @@ export interface ServerConfig {
   embeddingCacheDir: string;
   embeddingDtype: 'q8' | 'fp32' | 'fp16';
   allowedEmailDomain: string | null;
+  // マジックリンク等のemailRedirectToに使う固定オリジン(スキーム+ホスト+ポート、末尾スラッシュなし)。
+  // リクエストのOrigin/HostヘッダーからではなくここからのみURLを組み立てる(Host Header Injection対策)。
+  siteUrl: string;
 }
 
 function parseServerConfig(): ServerConfig {
@@ -60,6 +64,24 @@ function parseServerConfig(): ServerConfig {
     throw new Error('EMBEDDING_DIMENSIONSは768固定である必要があります(db/001_init.sqlのvector(768)と一致させるため)');
   }
 
+  // new URL()でパース不能な値はzodのurl()チェックをすでに通過しているため通常発生しないが、
+  // 念のためoriginの再計算(末尾スラッシュ除去・正規化)でも失敗したらfail-closedで止める。
+  let siteUrlParsed: URL;
+  try {
+    siteUrlParsed = new URL(env.NEXT_PUBLIC_SITE_URL);
+  } catch {
+    throw new Error('NEXT_PUBLIC_SITE_URLが不正なURLです(値は表示しません)');
+  }
+
+  // next buildは実際のデプロイ先に関わらず常にNODE_ENV=productionになるため、
+  // 「本番かどうか」の判定にはNODE_ENVではなくホスト名(localhost/127.0.0.1か否か)を使う。
+  const isLocalHost = siteUrlParsed.hostname === 'localhost' || siteUrlParsed.hostname === '127.0.0.1';
+  if (!isLocalHost && siteUrlParsed.protocol !== 'https:') {
+    throw new Error('NEXT_PUBLIC_SITE_URLはlocalhost以外ではhttps://で始まる必要があります');
+  }
+
+  const siteUrl = siteUrlParsed.origin;
+
   return {
     supabaseUrl: env.NEXT_PUBLIC_SUPABASE_URL,
     supabaseServiceRoleKey: env.SUPABASE_SERVICE_ROLE_KEY,
@@ -70,6 +92,7 @@ function parseServerConfig(): ServerConfig {
     embeddingCacheDir: env.EMBEDDING_CACHE_DIR,
     embeddingDtype: env.EMBEDDING_DTYPE,
     allowedEmailDomain: env.ALLOWED_EMAIL_DOMAIN ?? null,
+    siteUrl,
   };
 }
 
