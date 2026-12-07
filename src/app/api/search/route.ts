@@ -16,6 +16,14 @@ const requestSchema = z.object({
 });
 
 export async function POST(request: NextRequest) {
+  // 認証・Origin確認(src/lib/search/auth.ts)を本文のパース・検証より先に行う。
+  // 未認証/Origin不一致のリクエストは、本文の中身にかかわらず401/403で止める
+  // (本文の形式エラーが先に返ると、未認証のまま内部のリクエスト形式が分かってしまうため)。
+  const authResponse = await requireAuth(request);
+  if (authResponse) {
+    return authResponse;
+  }
+
   let body: unknown;
   try {
     body = await request.json();
@@ -29,12 +37,6 @@ export async function POST(request: NextRequest) {
       { error: `質問は1文字以上${MAX_QUESTION_LENGTH}文字以内で入力してください` },
       { status: 400 }
     );
-  }
-
-  // 認証の差し込み口(src/lib/search/auth.ts)。本番公開前に必ず実装すること。
-  const authResponse = await requireAuth(request);
-  if (authResponse) {
-    return authResponse;
   }
 
   const { question } = parsedRequest.data;
