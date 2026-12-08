@@ -33,6 +33,9 @@ npm-debug.log*
 yarn-debug.log*
 pnpm-debug.log*
 
+# 課題の配布サンプル(公開リポジトリには含めない)
+samples/
+
 # misc
 .DS_Store
 *.pem
